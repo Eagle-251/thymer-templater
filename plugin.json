@@ -1,0 +1,10 @@
+{
+  "ver": 1,
+  "name": "Templater",
+  "icon": "ti-template",
+  "description": "Collection templates with Knap placeholders: new pages get their title, properties and content from a template page.",
+  "custom": {
+    "templatesCollection": "Templates",
+    "debug": false
+  }
+}

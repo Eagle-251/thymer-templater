@@ -1,0 +1,13 @@
+# Changelog
+
+## 1.0.0
+
+First release, built from the TPL Test prototype.
+
+- Per-collection templates, applied when a page is created on this device.
+- Code-block templates (`{# template #}`), so template tasks aren't tracked, plus a whole-page fallback.
+- Frontmatter sets the title and properties: choice, date, natural-language date, number, text and multi-value.
+- Markdown body written as Thymer line items with the same structure as the template, including nesting inside loops.
+- `?query` lines become live query blocks.
+- Knap embedded in the build and compiled on first use, so there's no separate engine file to upload.
+- Commands: apply the template to the open page; set up the templates collection.

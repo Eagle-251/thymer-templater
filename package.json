@@ -1,0 +1,15 @@
+{
+  "name": "thymer-templater",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Templater-style collection templates for Thymer, powered by Knap",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node build.mjs && node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "knap": "0.6.0"
+  }
+}
