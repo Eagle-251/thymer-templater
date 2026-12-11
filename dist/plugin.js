@@ -53,12 +53,14 @@ class Plugin extends AppPlugin {
     this._idle = (window.requestIdleCallback || setTimeout)(() => this._index(), { timeout: 2000 });
   }
 
+  // Must be safe in any state: Thymer's install dialog can unload a plugin it never loaded.
   onUnload() {
     clearTimeout(this._reindexTimer);
-    if (window.cancelIdleCallback && this._idle) window.cancelIdleCallback(this._idle);
-    for (const id of [...this._subs, ...this._metaSubs]) this.events.off(id);
+    if (this._idle) (window.cancelIdleCallback || clearTimeout)(this._idle);
+    for (const id of [...(this._subs || []), ...(this._metaSubs || [])]) this.events.off(id);
     this._subs = []; this._metaSubs = [];
-    for (const c of this._cmds) if (c && c.remove) c.remove();
+    for (const c of this._cmds || []) if (c && c.remove) c.remove();
+    this._cmds = [];
   }
 
   _schedule() {

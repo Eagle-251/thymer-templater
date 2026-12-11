@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- Fix "this._subs is not iterable" in Thymer's install dialog, which unloads the plugin without loading it first. `onUnload` is now safe in any state.
+
 ## 1.0.0
 
 First release, built from the TPL Test prototype.

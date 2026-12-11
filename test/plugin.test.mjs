@@ -167,6 +167,25 @@ test('only local, first-time record.created events apply a template', () => {
   assert.deepEqual(applied, ['R1']);
 });
 
+test('onUnload is safe without onLoad, and cleans up after it', () => {
+  new Plugin().onUnload();                     // what Thymer's install dialog does
+
+  const offs = [], removed = [];
+  const p = new Plugin();
+  p.getConfiguration = () => ({ custom: {} });
+  p.ui = { addCommandPaletteCommand: () => ({ remove: () => removed.push(1) }) };
+  let n = 0;
+  p.events = { on: () => 'ev' + (++n), off: (id) => offs.push(id) };
+  globalThis.requestIdleCallback = () => 7;
+  globalThis.cancelIdleCallback = () => {};
+  p.onLoad();
+  p.onUnload();
+  p.onUnload();                                // twice is fine too
+  assert.deepEqual(offs, ['ev1']);             // the 'reload' listener
+  assert.equal(removed.length, 2);             // both commands
+  delete globalThis.requestIdleCallback; delete globalThis.cancelIdleCallback;
+});
+
 test('pages that already have content are left alone', async () => {
   const p = makePlugin();
   let wrote = false;
