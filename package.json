@@ -1,6 +1,6 @@
 {
   "name": "thymer-templater",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "description": "Templater-style collection templates for Thymer, powered by Knap",
   "type": "module",

@@ -121,6 +121,23 @@ test('code-block template: lines the editor turned into headings or tasks keep t
   ]);
 });
 
+test('code-block template: a leading backslash escapes Markdown markers', async () => {
+  const p = makePlugin();
+  const tpl = page();
+  const block = tpl.add('block', null);
+  for (const l of ['{# template #}', '\\## Meetings', '\\- [ ] Call {{ title }}', '  \\- [ ] nested', '\\1. first', '\\> quote', 'a \\- b'])
+    tpl.add('text', l, block);
+  const { rec } = await renderPage(p, tpl.items, VARS);
+  assert.deepEqual(rec.items.map((i) => [i.type, i.text, i.parent, i.hsize]), [
+    ['heading', 'Meetings', null, 2],
+    ['task', 'Call Apollo', null, undefined],
+    ['task', 'nested', 'L2', undefined],
+    ['olist', 'first', null, undefined],
+    ['quote', 'quote', null, undefined],
+    ['text', 'a \\- b', null, undefined],
+  ]);
+});
+
 test('whole-page template: yaml frontmatter, structure, underscore repair, query copy', async () => {
   const p = makePlugin();
   const tpl = page();

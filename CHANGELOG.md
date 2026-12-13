@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.3
+
+- In code-block templates, a backslash before a Markdown marker (`\- [ ]`, `\## `, `\- `, `\1. `, `\> `) stops Thymer's editor from turning the line into a real task or heading. The plugin drops the backslash, so template tasks stay out of your task lists.
+
 ## 1.0.2
 
 - Fix headings losing their `## ` in code-block templates. Thymer's editor can turn a line in a code block into a heading, task, list item or quote. The plugin now puts the Markdown prefix back, keeping the heading size and nesting.

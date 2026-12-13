@@ -222,8 +222,10 @@ class Plugin extends AppPlugin {
     const plain = (li) => (li.segments || []).map((s) => (typeof s.text === 'string' ? s.text : '')).join('');
     // The editor can still turn a line inside a code block into a heading, task, list item or
     // quote (typing "## " does it). Put the Markdown prefix back so the template keeps it.
+    // "\- [ ]", "\## " etc. stop the editor from formatting the line; drop the backslash.
+    const unescape = (s) => s.replace(/^([\t ]*)\\(?=[-*+#>]|\d+[.)])/, '$1');
     const line = (li) => {
-      const s = plain(li), pr = li.props || {};
+      const s = unescape(plain(li)), pr = li.props || {};
       switch (li.type) {
         case 'heading': return '#'.repeat(pr.hsize || 1) + ' ' + s;
         case 'task': return (pr.done ? '- [x] ' : '- [ ] ') + s;

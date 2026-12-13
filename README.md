@@ -29,16 +29,16 @@ Status: Planned
 Week: {{ date | date:"GGGG-[W]WW" }}
 Tags: [meeting, {{ date | date:"MMMM" | lower }}]
 ---
-## Agenda
+\## Agenda
 
-## Open actions from earlier meetings
+\## Open actions from earlier meetings
 ?query @todo @"{{ collection }}" and not @rguid="{{ guid }}"
 
-## Actions
-- [ ] Follow up by {{ date | date_modify:"+7 days" | date:"ddd D MMM" }}
+\## Actions
+\- [ ] Follow up by {{ date | date_modify:"+7 days" | date:"ddd D MMM" }}
 {% set dow = date | date:"d" %}
 {% if dow == "5" %}
-> It's Friday – write the weekly review.
+\> It's Friday – write the weekly review.
 {% endif %}
 ```
 
@@ -65,7 +65,9 @@ What the parts do:
 
 ### Why a code block?
 
-Thymer collects every task in the workspace, and no setting or plugin API can exclude a collection from that. Lines inside a code block are plain text, so the tasks in a template stay out of your task lists. The editor also leaves code blocks alone, so filter names like `date_modify` keep their underscores.
+Thymer collects every task in the workspace, and no setting or plugin API can exclude a collection from that. Lines inside a code block are plain text, so the tasks in a template stay out of your task lists. The editor doesn't format text inside code blocks, so filter names like `date_modify` keep their underscores.
+
+One exception: typing `- [ ] `, `## ` and similar at the start of a line still turns it into a real task or heading, even inside a code block. Start the line with a backslash instead (`\- [ ]`, `\## `, `\- `, `\1. `, `\> `), as in the example above. The editor leaves it as text and the plugin drops the backslash. A line the editor has already converted still works, but a converted task is tracked.
 
 A template page **without** a `{# template #}` block still works: the whole page is the template, and an optional leading ```` ```yaml ```` block is the frontmatter. Its tasks will be tracked, though. Where the editor has turned an underscore into italics, filter names still work without it (`datemodify` is the same as `date_modify`).
 
