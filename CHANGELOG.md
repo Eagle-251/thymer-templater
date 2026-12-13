@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.2
+
+- Fix headings losing their `## ` in code-block templates. Thymer's editor can turn a line in a code block into a heading, task, list item or quote. The plugin now puts the Markdown prefix back, keeping the heading size and nesting.
+
 ## 1.0.1
 
 - Fix "this._subs is not iterable" in Thymer's install dialog, which unloads the plugin without loading it first. `onUnload` is now safe in any state.

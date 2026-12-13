@@ -105,6 +105,22 @@ test('code-block template: frontmatter, loop nesting, live query', async () => {
   assert.ok(!rec.items.some((i) => i.text.includes('documentation')), 'text outside the block is ignored');
 });
 
+test('code-block template: lines the editor turned into headings or tasks keep their prefix', async () => {
+  const p = makePlugin();
+  const tpl = page();
+  const block = tpl.add('block', null);
+  tpl.add('text', '{# template #}', block);
+  tpl.add('heading', 'Meetings', block, { hsize: 2 });
+  const task = tpl.add('task', 'Say hello to {{ title }}', block);
+  tpl.add('ulist', 'nested', task);
+  const { rec } = await renderPage(p, tpl.items, VARS);
+  assert.deepEqual(rec.items.map((i) => [i.type, i.text, i.parent, i.hsize]), [
+    ['heading', 'Meetings', null, 2],
+    ['task', 'Say hello to Apollo', null, undefined],
+    ['ulist', 'nested', 'L2', undefined],
+  ]);
+});
+
 test('whole-page template: yaml frontmatter, structure, underscore repair, query copy', async () => {
   const p = makePlugin();
   const tpl = page();

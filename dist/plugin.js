@@ -221,9 +221,26 @@ class Plugin extends AppPlugin {
   _templateSource(items, rootGuid) {
     const kids = this._children(items, rootGuid);
     const plain = (li) => (li.segments || []).map((s) => (typeof s.text === 'string' ? s.text : '')).join('');
+    // The editor can still turn a line inside a code block into a heading, task, list item or
+    // quote (typing "## " does it). Put the Markdown prefix back so the template keeps it.
+    const line = (li) => {
+      const s = plain(li), pr = li.props || {};
+      switch (li.type) {
+        case 'heading': return '#'.repeat(pr.hsize || 1) + ' ' + s;
+        case 'task': return (pr.done ? '- [x] ' : '- [ ] ') + s;
+        case 'ulist': return '- ' + s;
+        case 'olist': return '1. ' + s;
+        case 'quote': return '> ' + s;
+        default: return s;
+      }
+    };
+    const flatten = (guid, depth, out) => {
+      for (const li of kids.get(guid) || []) { out.push('  '.repeat(depth) + line(li)); flatten(li.guid, depth + 1, out); }
+      return out;
+    };
     for (const it of items) {
       if (it.type !== 'block') continue;
-      const lines = (kids.get(it.guid) || []).map(plain);
+      const lines = flatten(it.guid, 0, []);
       if (!lines.length || !/^\s*\{#\s*template\b[\s\S]*#\}\s*$/i.test(lines[0])) continue;
       // Tabs or two spaces of indent = one level; encode as IND so Knap loops keep nesting.
       return this._join(lines.slice(1).map((l) => {
