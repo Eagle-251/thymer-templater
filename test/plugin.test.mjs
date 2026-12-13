@@ -138,6 +138,41 @@ test('code-block template: a leading backslash escapes Markdown markers', async 
   ]);
 });
 
+test('prompt filter: asks once per label, in order, with options from the property or the template', async () => {
+  const p = makePlugin();
+  const col = { getConfiguration: () => ({ fields: [
+    { id: 'rel', label: 'Relationship', type: 'choice', choices: [
+      { id: 'f', label: 'Friend' }, { id: 'w', label: 'Work' }, { id: 'x', label: 'Old', active: false }] },
+    { id: 'bd', label: 'Birthday', type: 'datetime' },
+  ] }) };
+  const questions = [];
+  const answers = { Relationship: 'Work', Birthday: 'next monday 9am', Mood: null, 'Where did you meet?': 'At *work*' };
+  p._askUser = async (q) => { questions.push(q); await new Promise((r) => setTimeout(r, 1)); return answers[q.label]; };
+  const src = [
+    '---',
+    'Relationship: {{ "Relationship" | prompt }}',
+    'Birthday: {{ "Birthday" | prompt }}',
+    '---',
+    'Met: {{ "Where did you meet?" | prompt }}',
+    'Mood: {{ "Mood" | prompt:"Good,Bad" }}.',
+    '{% set rel = "relationship" | prompt %}{% if rel == "Work" %}Colleague{% endif %}',
+    '',
+  ].join('\n');
+  const out = await p._render(src, VARS, p._asker(col));
+  assert.deepEqual(questions, [
+    { label: 'Relationship', options: ['Friend', 'Work'], kind: 'choice' },
+    { label: 'Birthday', options: null, kind: 'datetime' },
+    { label: 'Where did you meet?', options: null, kind: 'text' },
+    { label: 'Mood', options: ['Good', 'Bad'], kind: 'text' },
+  ]);
+  assert.equal(out, '---\nRelationship: Work\nBirthday: next monday 9am\n---\nMet: At *work*\nMood: .\nColleague\n');
+});
+
+test('prompt filter without an asker renders empty', async () => {
+  const p = makePlugin();
+  assert.equal(await p._render('a{{ "X" | prompt }}b', VARS), 'ab');
+});
+
 test('whole-page template: yaml frontmatter, structure, underscore repair, query copy', async () => {
   const p = makePlugin();
   const tpl = page();
@@ -185,6 +220,23 @@ test('properties: choice, date, natural-language date, number, multi-value, unkn
   ]);
   assert.deepEqual(set, { Status: 'Nope', Start: { y: 2026, m: 11, d: 11 }, Review: { phrase: 'next monday 9am' }, Quarter: 4, Tags: ['a', 'b'] });
   assert.deepEqual(warnings, ['Template: no property "Missing" in this collection.', 'Template: "Nope" is not a choice of Status.']);
+});
+
+test('numeric dates follow the date order, not Thymer\'s month-first parser', () => {
+  const p = makePlugin();
+  const v = (s) => { const d = p._toDateTime(s); return d && d.value(); };
+  p._dateOrderSetting = 'DMY';
+  assert.deepEqual(v('12/03/1990'), { y: 1990, m: 2, d: 12 });
+  assert.deepEqual(v('12-03-1990'), { y: 1990, m: 2, d: 12 });
+  assert.deepEqual(v('3.12.90'), { y: 1990, m: 11, d: 3 });
+  assert.deepEqual(v('1/2/05'), { y: 2005, m: 1, d: 1 });
+  assert.deepEqual(v('03/25/2025'), { y: 2025, m: 2, d: 25 }, 'only one reading makes sense');
+  assert.equal(v('31/02/2025'), null);
+  assert.deepEqual(v('1990-03-12'), { y: 1990, m: 2, d: 12 });
+  p._order = null; p._dateOrderSetting = 'MDY';
+  assert.deepEqual(v('12/03/1990'), { y: 1990, m: 11, d: 3 });
+  assert.equal(p._isoOf({ getParts: () => ({ year: 1990, month: 2, day: 12 }) }), '1990-03-12');
+  assert.equal(p._isoOf({ getParts: () => ({ year: 2026, month: 0, day: 5, hours: 9, minutes: 5 }) }), '2026-01-05T09:05');
 });
 
 test('only local, first-time record.created events apply a template', () => {

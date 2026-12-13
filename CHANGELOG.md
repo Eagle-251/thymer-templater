@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0
+
+- New `prompt` filter: `{{ "Relationship" | prompt }}` asks for a value in a pop-up when the template is applied. A question named after a property suits its type (a choice property lists its choices), and `prompt:"a,b"` offers your own options. Each question is asked once per page. The pop-up takes its colours from the theme.
+- Numeric dates like `12/03/1990` are read day first, or in the order set by the new `dateOrder` setting. Thymer's own parser reads them month first. A date question shows the date it has understood as you type.
+
 ## 1.0.3
 
 - In code-block templates, a backslash before a Markdown marker (`\- [ ]`, `\## `, `\- `, `\1. `, `\> `) stops Thymer's editor from turning the line into a real task or heading. The plugin drops the backslash, so template tasks stay out of your task lists.

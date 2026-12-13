@@ -21,6 +21,7 @@
  * template, and an optional leading ```yaml code block is the frontmatter.
  *
  * Variables: title, date/now (local ISO datetime), today, time, collection, user, guid.
+ * The prompt filter asks for a value in a pop-up: {{ "Relationship" | prompt }}.
  *
  * Cost: nothing is parsed or compiled at startup beyond this file. The template index is
  * built when the app is idle, listeners are scoped to templated collections, and Knap
@@ -34,6 +35,28 @@ const KNAP_SOURCE = /*__KNAP_SOURCE__*/ null;
 const IND = '⁣', INDS = /^[ ⁣]*/;
 const FOR_FIELD = 'For collection';
 
+const PROMPT_CSS = `
+.tpl-prompt{position:fixed;inset:0;z-index:100000;box-sizing:border-box;display:flex;align-items:flex-start;justify-content:center;padding:12px;padding-top:15vh;background:var(--overlay-bg,rgba(0,0,0,.4))}
+.tpl-prompt-box{width:min(420px,100%);max-height:100%;overflow:hidden;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:10px;
+  background:var(--cmdpal-bg-color,var(--panel-bg-color,#fff));color:var(--cmdpal-fg-color,var(--text-default,#111));
+  border:1px solid var(--cmdpal-border-color,transparent);box-shadow:var(--cmdpal-box-shadow,var(--shadow-dialog,0 10px 40px rgba(0,0,0,.3)))}
+.tpl-prompt-label{font-weight:600}
+.tpl-prompt-input{font:inherit;color:inherit;background:var(--input-bg-color,transparent);border:var(--input-border,1px solid rgba(127,127,127,.5));border-radius:6px;padding:8px 10px;outline:none}
+.tpl-prompt-input:focus{border:var(--input-border-focus,1px solid rgba(127,127,127,.9))}
+.tpl-prompt-hint{font-size:var(--text-size-small,.9em);color:var(--text-muted,inherit);min-height:1.3em}
+.tpl-prompt-hint.is-bad{opacity:.7;font-style:italic}
+.tpl-prompt-list{flex:1 1 auto;max-height:40vh;overflow:auto;display:flex;flex-direction:column}
+.tpl-prompt-option{flex:none;padding:.45em .7em;line-height:1.4;border-radius:6px;cursor:pointer}
+.tpl-prompt-option.is-hidden{display:none}
+.tpl-prompt-option:hover{background:var(--cmdpal-hover-bg-color,rgba(127,127,127,.2))}
+.tpl-prompt-option.is-sel{background:var(--cmdpal-selected-bg-color,rgba(127,127,127,.3));color:var(--cmdpal-selected-fg-color,inherit)}
+.tpl-prompt-buttons{display:flex;justify-content:flex-end;gap:8px}
+.tpl-prompt-buttons button{font:inherit;cursor:pointer;border-radius:6px;padding:6px 14px;
+  background:var(--button-bg-color,rgba(127,127,127,.15));color:var(--button-fg-color,inherit);border:1px solid var(--button-border-color,transparent)}
+.tpl-prompt-buttons button:hover{background:var(--button-bg-hover-color,rgba(127,127,127,.25))}
+.tpl-prompt-buttons button.primary{background:var(--button-primary-bg-color,rgba(127,127,127,.35));color:var(--button-primary-fg-color,inherit);border-color:var(--button-primary-border-color,transparent)}
+`;
+
 class Plugin extends AppPlugin {
   onLoad() {
     this._subs = [];          // record.created listeners for templated collections
@@ -44,6 +67,7 @@ class Plugin extends AppPlugin {
     const custom = (this.getConfiguration() || {}).custom || {};
     this._tplName = custom.templatesCollection || 'Templates';
     this._debug = !!custom.debug;
+    this._dateOrderSetting = custom.dateOrder || '';
     this._cmds = [
       this.ui.addCommandPaletteCommand({ label: 'Templater: apply collection template to this page', icon: 'ti-template', onSelected: () => this._applyToActive() }),
       this.ui.addCommandPaletteCommand({ label: 'Templater: set up the templates collection', icon: 'ti-template', onSelected: () => this._setup() }),
@@ -60,6 +84,7 @@ class Plugin extends AppPlugin {
     this._subs = []; this._metaSubs = [];
     for (const c of this._cmds || []) if (c && c.remove) c.remove();
     this._cmds = [];
+    for (const finish of [...(this._prompts || [])]) finish(null); // close open prompts
   }
 
   _schedule() {
@@ -161,7 +186,13 @@ class Plugin extends AppPlugin {
     }
     const source = this._templateSource(await tpl.getLineItems(false), tplGuid);
     const col = this.data.getPluginByGuid(colGuid);
-    const output = await this._render(source, this._variables(record, col));
+    const ctx = this._asker(col);
+    const output = await this._render(source, this._variables(record, col), ctx);
+    if (onlyIfEmpty && ctx.asked()) {
+      // The page sat open while the questions were answered: do not write over anything typed into it.
+      const now = await record.getLineItems(false);
+      if (now.some((li) => li.segments && li.segments.length)) return this._toast('The page changed while you answered, so the template was not applied.');
+    }
     const { front, body } = this._splitFrontmatter(output);
     const warnings = this._applyFront(record, col, front);
     if (body.trim()) await this._writeBody(record, body.replace(/^\n+|\s+$/g, ''));
@@ -181,16 +212,18 @@ class Plugin extends AppPlugin {
              collection: col ? col.getName() : '', user, guid: record.guid };
   }
 
-  async _render(source, variables) {
+  async _render(source, variables, context) {
     if (!this._engine) {
       const K = this._loadKnap();
       const f = K.standardFilters;
       // Underscore-free aliases: Thymer's editor can turn _x_ into italics while you type.
       const alias = {};
       for (const k of Object.keys(f)) if (k.includes('_')) alias[k.replace(/_/g, '')] = f[k];
-      this._engine = K.createEngine({ filters: { ...f, ...alias } });
+      // {{ "Label" | prompt }} asks while the template renders (Knap waits for async filters).
+      const prompt = (value, param, c) => (c && c.context && c.context.ask ? c.context.ask(value, param, c.rawArguments) : '');
+      this._engine = K.createEngine({ filters: { ...f, ...alias, prompt } });
     }
-    const res = await this._engine.render(source, { variables });
+    const res = await this._engine.render(source, { variables, context });
     if (res.errors && res.errors.length) {
       throw new Error('Template error: ' + res.errors.map((e) => (e.line ? `line ${e.line}: ` : '') + (e.message || String(e))).join('; '));
     }
@@ -440,11 +473,177 @@ class Plugin extends AppPlugin {
   }
 
   _toDateTime(v) {
+    v = String(v).trim();
     let m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
     if (m) return DateTime.dateOnly(+m[1], +m[2] - 1, +m[3]);
     m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/.exec(v);
     if (m) return DateTime.dateAndTime(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
+    // Numeric dates like 12/03/1990 are read in this plugin's date order (day first unless
+    // configured), because Thymer's own parser reads them month first.
+    m = /^(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2}|\d{4}))?$/.exec(v);
+    if (m) {
+      let [d, mo] = this._dateOrder() === 'MDY' ? [+m[2], +m[1]] : [+m[1], +m[2]];
+      if (mo > 12 && d <= 12) [d, mo] = [mo, d]; // only one reading makes sense
+      let y = m[3] == null ? new Date().getFullYear() : +m[3];
+      if (m[3] && m[3].length === 2) y += y <= new Date().getFullYear() % 100 ? 2000 : 1900;
+      const ok = mo >= 1 && mo <= 12 && d >= 1 && d <= new Date(y, mo, 0).getDate();
+      return ok ? DateTime.dateOnly(y, mo - 1, d) : null;
+    }
     return DateTime.parseDateTimeString(v); // "tomorrow", "next monday 9am", ...
+  }
+
+  // "DMY" or "MDY": custom.dateOrder, else the order the system locale writes dates in.
+  _dateOrder() {
+    if (this._order) return this._order;
+    const want = String(this._dateOrderSetting || '').toUpperCase();
+    if (want === 'DMY' || want === 'MDY') return (this._order = want);
+    try {
+      const parts = new Intl.DateTimeFormat().formatToParts(new Date(2001, 10, 22)).map((p) => p.type);
+      return (this._order = parts.indexOf('month') < parts.indexOf('day') ? 'MDY' : 'DMY');
+    } catch (e) { return (this._order = 'DMY'); }
+  }
+
+  // A DateTime as template text: YYYY-MM-DD, or YYYY-MM-DDTHH:mm with a time.
+  _isoOf(dt) {
+    const p = dt.getParts(), z = (n) => String(n).padStart(2, '0');
+    if (p.year == null) return null;
+    const date = `${p.year}-${z(p.month + 1)}-${z(p.day)}`;
+    return p.hours == null ? date : `${date}T${z(p.hours)}:${z(p.minutes || 0)}`;
+  }
+
+  // ---- prompts ------------------------------------------------------------------------
+  // {{ "Relationship" | prompt }} asks for a value while the template renders.
+  // {{ "Mood" | prompt:"Good,Bad" }} offers those options. A label that names a property of
+  // the collection picks the input from its type: a choice property lists its choices.
+  // Each label is asked once per page, questions one at a time; Skip/Escape gives "".
+
+  _asker(col) {
+    const cache = new Map();
+    let queue = Promise.resolve();
+    const fields = (col && col.getConfiguration().fields) || [];
+    return {
+      asked: () => cache.size > 0,
+      ask: (value, param, rawArgs) => {
+        const label = String(value ?? '').trim();
+        const key = label.toLowerCase();
+        if (!cache.has(key)) {
+          const q = this._question(label, param, rawArgs, fields);
+          const p = queue.then(() => this._askUser(q)).then((a) => (a == null ? '' : String(a)));
+          queue = p.catch(() => {});
+          cache.set(key, p);
+        }
+        return cache.get(key);
+      },
+    };
+  }
+
+  _question(label, param, rawArgs, fields) {
+    let arg = rawArgs && rawArgs.length ? rawArgs[0] : (param || '').trim().replace(/^(["'])([\s\S]*)\1$/, '$2');
+    let options = Array.isArray(arg) ? arg.map(String)
+      : arg != null && String(arg).trim() ? String(arg).split(',').map((s) => s.trim()).filter(Boolean) : null;
+    const field = fields.find((f) => (f.label || '').trim().toLowerCase() === label.toLowerCase() || f.id === label);
+    const kind = field ? field.type : 'text';
+    if (!options && kind === 'choice') options = (field.choices || []).filter((c) => c.active !== false).map((c) => c.label);
+    return { label, options: options && options.length ? options : null, kind };
+  }
+
+  // A small modal: Thymer's plugin API has no text prompt. Resolves to the answer or null.
+  _askUser({ label, options, kind }) {
+    return new Promise((resolve) => {
+      if (!this._css) { this._css = true; this.ui.injectCSS(PROMPT_CSS); }
+      const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+      // Colours come from the theme's own variables (the command palette's), so it matches.
+      const wrap = el('div', 'tpl-prompt'), box = el('div', 'tpl-prompt-box');
+      const input = el('input', 'tpl-prompt-input');
+      input.type = 'text';
+      const example = this._dateOrder() === 'MDY' ? '03/12/1990' : '12/03/1990';
+      input.placeholder = options ? 'Type to filter' : kind === 'datetime' ? `e.g. ${example}, 1990-03-12 or next friday` : '';
+      if (kind === 'number') input.inputMode = 'decimal';
+      box.append(el('div', 'tpl-prompt-label', label), input);
+
+      // Dates: show what the typed text will be read as, and answer in YYYY-MM-DD form.
+      let dateValue = null;
+      if (kind === 'datetime' && !options) {
+        const hint = el('div', 'tpl-prompt-hint');
+        box.append(hint);
+        input.addEventListener('input', () => {
+          const t = input.value.trim();
+          let dt = null;
+          try { dt = t ? this._toDateTime(t) : null; } catch (e) {}
+          dateValue = dt ? this._isoOf(dt) : null;
+          let shownDate = '';
+          if (dateValue) {
+            const o = { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' };
+            if (dateValue.includes('T')) Object.assign(o, { hour: '2-digit', minute: '2-digit' });
+            shownDate = dt.toDate().toLocaleString(undefined, o);
+          }
+          hint.textContent = !t ? '' : dateValue ? shownDate : 'Not a date yet';
+          hint.classList.toggle('is-bad', !!t && !dateValue);
+        });
+      }
+
+      // Fit the part of the screen the on-screen keyboard leaves visible (Android, iOS).
+      const vv = window.visualViewport;
+      const fit = () => {
+        if (!vv) return;
+        Object.assign(wrap.style, { inset: 'auto', left: vv.offsetLeft + 'px', top: vv.offsetTop + 'px',
+          width: vv.width + 'px', height: vv.height + 'px', paddingTop: Math.max(12, Math.round(vv.height * 0.12)) + 'px' });
+      };
+      if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
+
+      let done = false;
+      const finish = (v) => {
+        if (done) return;
+        done = true; wrap.remove(); this._prompts.delete(finish);
+        if (vv) { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); }
+        resolve(v);
+      };
+      (this._prompts || (this._prompts = new Set())).add(finish);
+
+      const items = (options || []).map((o) => { const b = el('div', 'tpl-prompt-option', o); b.setAttribute('role', 'option'); b.onclick = () => finish(o); return b; });
+      let sel = 0;
+      const shown = () => items.filter((b) => !b.classList.contains('is-hidden'));
+      const mark = () => {
+        const v = shown();
+        items.forEach((b) => b.classList.remove('is-sel'));
+        if (!v.length) return;
+        sel = Math.max(0, Math.min(sel, v.length - 1));
+        v[sel].classList.add('is-sel'); v[sel].scrollIntoView({ block: 'nearest' });
+      };
+      if (items.length) {
+        const list = el('div', 'tpl-prompt-list'); list.setAttribute('role', 'listbox');
+        list.style.minHeight = Math.min(items.length, 3) * 2.3 + 'em'; // never squeezed to nothing
+        list.append(...items); box.append(list);
+        input.addEventListener('input', () => {
+          const q = input.value.trim().toLowerCase();
+          items.forEach((b) => b.classList.toggle('is-hidden', !!q && !b.textContent.toLowerCase().includes(q)));
+          sel = 0; mark();
+        });
+      }
+      // With options, OK/Enter takes the highlighted one; typed text that matches none is used as is.
+      const submit = () => {
+        const v = shown(), t = input.value.trim();
+        if (v.length) return finish(v[sel].textContent);
+        if (kind === 'datetime' && !options && t) { if (dateValue) finish(dateValue); else input.focus(); return; }
+        finish(t);
+      };
+
+      const btns = el('div', 'tpl-prompt-buttons');
+      const skip = el('button', null, 'Skip'), ok = el('button', 'primary', 'OK');
+      skip.type = ok.type = 'button'; skip.onclick = () => finish(null); ok.onclick = submit;
+      btns.append(skip, ok); box.append(btns);
+
+      wrap.addEventListener('keydown', (e) => {
+        e.stopPropagation(); // keep Thymer's shortcuts out of the prompt
+        if (e.key === 'Escape') { e.preventDefault(); finish(null); }
+        else if (e.key === 'Enter' && (e.target === input || e.target === wrap)) { e.preventDefault(); submit(); }
+        else if (items.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); sel += e.key === 'ArrowDown' ? 1 : -1; mark(); }
+      });
+      wrap.append(box); fit(); document.body.append(wrap); mark();
+      // On touch screens a list of choices is tapped: do not pop the keyboard up over it.
+      const touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      if (!(touch && items.length)) setTimeout(() => input.focus(), 0);
+    });
   }
 
   // ---- misc ---------------------------------------------------------------------------

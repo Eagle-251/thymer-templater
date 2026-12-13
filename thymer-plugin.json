@@ -2,7 +2,7 @@
   "id": "ewan.templater",
   "name": "Templater",
   "author": "ewan",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "type": "global",
   "description": "Templater-style collection templates powered by Knap: titles, properties, content and live queries filled in when a page is created.",
   "files": {

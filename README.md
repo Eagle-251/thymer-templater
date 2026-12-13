@@ -47,7 +47,7 @@ What the parts do:
 - **Frontmatter** (between the `---` lines) is optional:
     - `title:` sets the page title.
     - Every other `Key: value` line sets the property with that name.
-    - Choices take the choice's label. Dates take `YYYY-MM-DD`, `YYYY-MM-DDTHH:mm`, or a Thymer phrase like `next monday 9am`. Numbers work as you'd expect. Multi-value properties take `[a, b]`.
+    - Choices take the choice's label. Dates take `YYYY-MM-DD`, `YYYY-MM-DDTHH:mm`, a numeric date like `12/03/1990` (day first unless `dateOrder` says otherwise), or a Thymer phrase like `next monday 9am`. Numbers work as you'd expect. Multi-value properties take `[a, b]`.
 - **The body** is Markdown: headings, `- [ ]` tasks, `-` and `1.` lists, `>` quotes, code blocks, `**bold**`, `*italic*`, `` `code` ``, links, `#tags` and `\[[guid]]` references. Indent with two spaces or a tab to nest a line under the one above.
 - **`?query <expression>`** becomes a live query block. Variables are filled in first, so a query can refer to the new page through `{{ guid }}`.
 - **Knap** supplies the logic: filters, `{% if %}`, `{% for %}`, `{% set %}`, `{# comments #}` and `??` fallbacks. See [knap.md](https://knap.md) for the full syntax. A line that holds only a tag or comment leaves no blank line behind.
@@ -62,6 +62,30 @@ What the parts do:
 | `collection` | The collection's name |
 | `user` | Your display name (empty in multi-user workspaces) |
 | `guid` | The new page's guid, for queries and references |
+
+### Asking questions
+
+The `prompt` filter asks for a value when the template is applied, in a pop-up:
+
+```
+{# template #}
+---
+Relationship: {{ "Relationship" | prompt }}
+Birthday: {{ "Birthday" | prompt }}
+---
+\## How we met
+{{ "Where did you meet?" | prompt }}
+{% set mood = "Mood" | prompt:"Good,Bad" %}
+{% if mood == "Bad" %}
+\- [ ] Check in next week
+{% endif %}
+```
+
+- The text before `| prompt` is the question. If it is the name of one of the collection's properties, the pop-up suits that property: a choice property lists its choices, and a date property takes `12/03/1990`, `1990-03-12` or a phrase like `next friday`, and shows the date it has understood as you type. The answer is the date as `YYYY-MM-DD`, so in the body you can format it: `{{ "Birthday" | prompt | date:"D MMMM YYYY" }}`.
+- `prompt:"a,b,c"` offers your own options. You can type to filter them, or type something else.
+- Each question is asked once per page, so you can reuse the answer: `{{ "Mood" | prompt }}` a second time gives the same answer without asking again. Questions come one at a time, in the order they appear.
+- **Skip** or Escape leaves the value empty, and an empty property is left unset.
+- If you type into the new page while a question is open, the template is not applied, so nothing you wrote is overwritten.
 
 ### Why a code block?
 
@@ -84,6 +108,7 @@ A template page **without** a `{# template #}` block still works: the whole page
 | --- | --- | --- |
 | `templatesCollection` | `"Templates"` | Name or guid of the collection that holds templates |
 | `debug` | `false` | Log indexing and timing to the console as `[templater]` |
+| `dateOrder` | `""` | How to read numeric dates like `12/03/1990`: `"DMY"` (day first) or `"MDY"` (month first). Empty follows the system locale. |
 
 ## Performance
 
